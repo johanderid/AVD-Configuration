@@ -1,0 +1,135 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.36.177.2456",
+      "templateHash": "10229208569188748770"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Sample template to build a Windows 11 multi-session golden image with applications and AVD optimizations using Azure Image Builder."
+      }
+    },
+    "identityId": {
+      "type": "string"
+    },
+    "galleryName": {
+      "type": "string",
+      "defaultValue": "<GalleryName>"
+    },
+    "imageDefName": {
+      "type": "string",
+      "defaultValue": "<ImageDefinitionName>"
+    },
+    "imageTemplateName": {
+      "type": "string",
+      "defaultValue": "<ImageTemplateName>"
+    },
+    "azureAdTenantId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.VirtualMachineImages/imageTemplates",
+      "apiVersion": "2023-07-01",
+      "name": "[parameters('imageTemplateName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', parameters('identityId'))]": {}
+        }
+      },
+      "properties": {
+        "source": {
+          "type": "PlatformImage",
+          "publisher": "MicrosoftWindowsDesktop",
+          "offer": "windows-11",
+          "sku": "win11-22h2-avd",
+          "version": "latest"
+        },
+        "customize": [
+          {
+            "type": "PowerShell",
+            "name": "InstallChocolatey",
+            "inline": [
+              "Set-ExecutionPolicy Bypass -Scope Process -Force",
+              "[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072",
+              "iex ((New-Object System.Net.WebClient).DownloadString(\"https://community.chocolatey.org/install.ps1\"))"
+            ],
+            "runElevated": true,
+            "runAsSystem": true
+          },
+          {
+            "type": "WindowsRestart",
+            "name": "RestartAfterChocoInstall",
+            "restartCheckCommand": "echo Restarted after Chocolatey install >> c:\\buildArtifacts\\azureImageBuilder.txt",
+            "restartTimeout": "5m"
+          },
+          {
+            "type": "PowerShell",
+            "name": "InstallApps",
+            "inline": [
+              "choco install -y adobereader --force",
+              "choco install -y microsoft-teams --force",
+              "choco install -y onedrive --force",
+              "choco install -y googlechrome --force",
+              "choco install -y vscode --force",
+              "choco install -y notepadplusplus --force",
+              "New-Item -Path \"HKLM:\\SOFTWARE\\Microsoft\\Teams\" -Force",
+              "New-ItemProperty -Path \"HKLM:\\SOFTWARE\\Microsoft\\Teams\" -Name \"IsWVDEnvironment\" -PropertyType DWORD -Value 1 -Force",
+              "New-Item -Path \"HKLM:\\Software\\Microsoft\\OneDrive\" -Force",
+              "New-ItemProperty -Path \"HKLM:\\Software\\Microsoft\\OneDrive\" -Name \"AllUsersInstall\" -PropertyType DWORD -Value 1 -Force",
+              "New-Item -Path \"HKLM:\\SOFTWARE\\Policies\\Microsoft\\OneDrive\" -Force",
+              "New-ItemProperty -Path \"HKLM:\\SOFTWARE\\Policies\\Microsoft\\OneDrive\" -Name \"SilentAccountConfig\" -PropertyType DWORD -Value 1 -Force",
+              "[format('New-ItemProperty -Path \"HKLM:\\SOFTWARE\\Policies\\Microsoft\\OneDrive\" -Name \"KFMSilentOptIn\" -PropertyType String -Value \"{0}\" -Force', parameters('azureAdTenantId'))]",
+              "New-ItemProperty -Path \"HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" -Name \"OneDrive\" -PropertyType String -Value \"C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe /background\" -Force",
+              "Write-Output \"Apps installed successfully\" | Out-File -FilePath \"C:\\buildArtifacts\\installLog.txt\""
+            ],
+            "runElevated": true,
+            "runAsSystem": true
+          },
+          {
+            "type": "PowerShell",
+            "name": "AVDOptimize",
+            "inline": [
+              "Set-ItemProperty -Path \"HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\" -Name \"EnableCdp\" -Value 0",
+              "Invoke-WebRequest -Uri \"https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrmXv\" -OutFile \"WebRTC.msi\"",
+              "Start-Process \"C:\\Windows\\System32\\msiexec.exe\" -ArgumentList \"/i WebRTC.msi /quiet /norestart\" -Wait",
+              "Remove-Item \"WebRTC.msi\" -Force",
+              "Write-Output \"WebRTC Redirector Service installed for Teams optimization\" | Out-File -FilePath \"C:\\buildArtifacts\\installLog.txt\" -Append"
+            ],
+            "runElevated": true,
+            "runAsSystem": true
+          },
+          {
+            "type": "WindowsRestart",
+            "name": "FinalRestart",
+            "restartCheckCommand": "echo Image build final restart >> c:\\buildArtifacts\\azureImageBuilder.txt",
+            "restartTimeout": "5m"
+          }
+        ],
+        "distribute": [
+          {
+            "type": "SharedImage",
+            "galleryImageId": "[resourceId('Microsoft.Compute/galleries/images', parameters('galleryName'), parameters('imageDefName'))]",
+            "runOutputName": "avdImageOutput",
+            "artifactTags": {
+              "createdBy": "ImageBuilder"
+            },
+            "replicationRegions": [
+              "[parameters('location')]"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+New-AzGalleryImageDefinition -GalleryName $galleryName -ResourceGroupName $rgName -Location $location -Name "avd-golden-lab" -OsState Generalized -OsType Windows -Publisher "MicrosoftWindowsDesktop" -Offer "windows-11" -Sku "win11-23h2-avd-m365"

@@ -1,0 +1,39 @@
+Azure CLI: Download from https://learn.microsoft.com/en-us/cli/azure/install-azure-cli. 
+Log in: az login.
+Azure PowerShell: Install via Install-Module -Name Az -Scope CurrentUser -Repository PSGallery -Force. 
+Log in: Connect-AzAccount.
+Bicep CLI: Install with az bicep install (or via VS Code extension for editing).
+VS Code (Recommended): For editing Bicep files; install the Bicep extension.
+
+Bicep Deploy Network:
+New-AzResourceGroupDeployment -ResourceGroupName $rgName -TemplateFile .\networking.bicep -Verbose
+
+Verify Network:
+CLI: az network vnet show -g $rgName -n avd-vnet-lab.
+
+Deploy and Build the Image:
+$identityResourceId = (Get-AzUserAssignedIdentity -ResourceGroupName $rgName -Name $identityName).Id
+
+Deploy:
+New-AzResourceGroupDeployment -ResourceGroupName $rgName -TemplateFile .\image-template.bicep -identityId $identityResourceId
+
+Start build:
+Invoke-AzResourceAction -ResourceGroupName $rgName -ResourceType Microsoft.VirtualMachineImages/imageTemplates -ResourceName "avd-image-template-lab" -Action Run -Force
+
+Monitor: Get-AzImageBuilderTemplateRunOutput -ResourceGroupName $rgName -ImageTemplateName "avd-image-template-lab1" -RunOutputName "avdImageOutput". Wait until status is "Succeeded."
+
+$rgName = "rg-avd-lab"
+$imageTemplateName = "avd-image-template-lab1"
+$template = Get-AzImageBuilderTemplate -ResourceGroupName $rgName -ImageTemplateName $imageTemplateName
+Write-Output "Provisioning State: $($template.ProvisioningState)"
+Write-Output "Last Run Status: $($template.LastRunStatus | ConvertTo-Json)"
+
+Deploy Host Pool (includes Application Group and Workspace):
+$rgName = "rg-avd-lab"
+New-AzResourceGroupDeployment -ResourceGroupName $rgName -TemplateFile .\hostpool.bicep -location "EastUS" -Verbose
+
+Verify Deployment:
+az desktopvirtualization hostpool show -g $rgName -n avd-pool-lab
+az desktopvirtualization applicationgroup show -g $rgName -n avd-pool-lab-dag
+az desktopvirtualization workspace show -g $rgName -n avd-workspace-lab
+
